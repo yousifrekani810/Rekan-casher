@@ -1,0 +1,309 @@
+
+<!DOCTYPE html>
+<html lang="ku" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashier POS - کاسێر</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f4f9;font-family:Tahoma,Arial;color:#172033}
+header{background:#14243d;color:white;padding:18px;text-align:center}
+header h2{margin:0}
+nav{display:flex;justify-content:center;gap:8px;padding:12px;flex-wrap:wrap}
+button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:bold}
+nav button,.primary{background:#1769d2;color:white}
+.container{max-width:1100px;margin:auto;padding:15px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.panel{background:white;padding:16px;border-radius:13px;box-shadow:0 2px 10px #0001}
+h3{margin-top:0}
+input{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #ccd3df;border-radius:8px;font-size:15px}
+.products{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.product{background:#edf4ff;padding:14px;border-radius:9px;text-align:center;cursor:pointer}
+.product strong{display:block;margin-bottom:8px}
+.price{color:#1769d2;font-weight:bold}
+.cart-item{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding:10px 0;gap:8px}
+.cart-item button{padding:6px 10px;background:#eee}
+.total{font-size:22px;font-weight:bold;color:#087d53;margin:15px 0}
+.danger{background:#ffe4e4;color:#b42318}
+.green{background:#087d53;color:white}
+small{color:#667085}
+#receipt{display:none}
+.stat{font-size:22px;color:#087d53;font-weight:bold}
+@media(max-width:650px){.grid{grid-template-columns:1fr}}
+@media print{
+body *{visibility:hidden}
+#receipt,#receipt *{visibility:visible}
+#receipt{display:block;position:absolute;top:0;right:0;width:100%;padding:15px;color:black}
+}
+</style>
+</head>
+<body>
+
+<header>
+<h2>🏪 کاسێری دوکان</h2>
+<p>سیستەمی فرۆشتن - IQD</p>
+</header>
+
+<nav>
+<button onclick="showPage('sale')">فرۆشتن</button>
+<button onclick="showPage('manage')">بەڕێوەبردنی کاڵا</button>
+<button onclick="showPage('report')">ڕاپۆرت</button>
+</nav>
+
+<div class="container">
+
+<section id="sale">
+<div class="grid">
+<div class="panel">
+<h3>📦 کاڵاکان</h3>
+<input id="search" placeholder="گەڕان بە ناوی کاڵا..." oninput="renderProducts()">
+<div class="products" id="products"></div>
+</div>
+
+<div class="panel">
+<h3>🛒 سەبەتەی کڕین</h3>
+<div id="cart"></div>
+<div class="total">کۆی گشتی: <span id="total">0</span> د.ع</div>
+<label>پارەی وەرگیراو:</label>
+<input type="number" id="paid" placeholder="بڕی پارە" oninput="updateChange()">
+<p>ماوە: <strong id="change">0 د.ع</strong></p>
+<button class="green" style="width:100%" onclick="checkout()">✔ تەواوکردنی فرۆشتن</button>
+<button class="danger" style="width:100%;margin-top:8px" onclick="clearCart()">پاککردنەوەی سەبەتە</button>
+</div>
+</div>
+</section>
+
+<section id="manage" style="display:none">
+<div class="panel">
+<h3>➕ زیادکردنی کاڵا</h3>
+<input id="pname" placeholder="ناوی کاڵا">
+<input id="pprice" type="number" placeholder="نرخ بە دینار">
+<input id="pstock" type="number" placeholder="بڕی کاڵا">
+<button class="primary" onclick="addProduct()">زیادکردنی کاڵا</button>
+<h3 style="margin-top:25px">لیستی کاڵاکان</h3>
+<div id="manageList"></div>
+</div>
+</section>
+
+<section id="report" style="display:none">
+<div class="panel">
+<h3>📊 ڕاپۆرتی فرۆشتن</h3>
+<p>کۆی فرۆشتن:</p>
+<div class="stat" id="salesTotal">0 د.ع</div>
+<p>ژمارەی پسوڵەکان:</p>
+<div class="stat" id="salesCount">0</div>
+<button class="danger" onclick="resetReports()">سڕینەوەی ڕاپۆرت</button>
+</div>
+</section>
+</div>
+
+<div id="receipt"></div>
+
+<script>
+let products=JSON.parse(localStorage.getItem('shop_products')) || [
+{id:1,name:'ئاو',price:500,stock:50},
+{id:2,name:'پەپسی',price:750,stock:30},
+{id:3,name:'نان',price:250,stock:40},
+{id:4,name:'شیر',price:1000,stock:20}
+];
+
+let cart=[];
+let sales=JSON.parse(localStorage.getItem('shop_sales')) || [];
+
+function save(){
+localStorage.setItem('shop_products',JSON.stringify(products));
+localStorage.setItem('shop_sales',JSON.stringify(sales));
+}
+
+function money(n){
+return Number(n).toLocaleString('en-US');
+}
+
+function showPage(page){
+['sale','manage','report'].forEach(id=>{
+document.getElementById(id).style.display=id===page?'block':'none';
+});
+if(page==='manage')renderManage();
+if(page==='report')renderReport();
+}
+
+function renderProducts(){
+let q=document.getElementById('search').value.toLowerCase();
+document.getElementById('products').innerHTML=products
+.filter(p=>p.name.toLowerCase().includes(q))
+.map(p=>`
+<div class="product" onclick="addCart(${p.id})">
+<strong>${p.name}</strong>
+<span class="price">${money(p.price)} د.ع</span>
+<br><small>ماوە: ${p.stock}</small>
+</div>`).join('');
+}
+
+function addProduct(){
+let name=document.getElementById('pname').value.trim();
+let price=Number(document.getElementById('pprice').value);
+let stock=Number(document.getElementById('pstock').value);
+
+if(!name||price<=0||stock<0||
+document.getElementById('pprice').value===''||
+document.getElementById('pstock').value===''){
+alert('زانیارییەکان بە دروستی پڕ بکەرەوە');
+return;
+}
+
+products.push({id:Date.now(),name,price,stock});
+save();
+document.getElementById('pname').value='';
+document.getElementById('pprice').value='';
+document.getElementById('pstock').value='';
+renderManage();
+renderProducts();
+}
+
+function addCart(id){
+let p=products.find(x=>x.id===id);
+if(!p||p.stock<=0){alert('ئەم کاڵایە بەردەست نییە');return}
+let item=cart.find(x=>x.id===id);
+if(item){
+if(item.qty>=p.stock){alert('کاڵا بەشی ئەم بڕە ناکات');return}
+item.qty++;
+}else{
+cart.push({id:p.id,name:p.name,price:p.price,qty:1});
+}
+renderCart();
+}
+
+function renderCart(){
+let html='';
+cart.forEach(item=>{
+html+=`
+<div class="cart-item">
+<div>${item.name}<br><small>${money(item.price)} د.ع</small></div>
+<div>
+<button onclick="qty(${item.id},-1)">−</button>
+${item.qty}
+<button onclick="qty(${item.id},1)">+</button>
+<button class="danger" onclick="removeItem(${item.id})">×</button>
+</div>
+</div>`;
+});
+document.getElementById('cart').innerHTML=html||'سەبەتە بەتاڵە';
+let t=cart.reduce((s,x)=>s+x.price*x.qty,0);
+document.getElementById('total').textContent=money(t);
+updateChange();
+}
+
+function qty(id,n){
+let item=cart.find(x=>x.id===id);
+let p=products.find(x=>x.id===id);
+if(!item)return;
+if(n>0&&item.qty>=p.stock){alert('بڕی بەردەست تەواو بوو');return}
+item.qty+=n;
+if(item.qty<=0)removeItem(id);
+else renderCart();
+}
+
+function removeItem(id){
+cart=cart.filter(x=>x.id!==id);
+renderCart();
+}
+
+function clearCart(){
+cart=[];
+document.getElementById('paid').value='';
+renderCart();
+}
+
+function updateChange(){
+let total=cart.reduce((s,x)=>s+x.price*x.qty,0);
+let paid=Number(document.getElementById('paid').value)||0;
+let el=document.getElementById('change');
+el.textContent=money(paid-total)+' د.ع';
+el.style.color=paid>=total?'#087d53':'#c62828';
+}
+
+function checkout(){
+if(!cart.length){alert('سەبەتە بەتاڵە');return}
+let total=cart.reduce((s,x)=>s+x.price*x.qty,0);
+let paid=Number(document.getElementById('paid').value);
+if(!Number.isFinite(paid)||paid<total){
+alert('پارەی وەرگیراو دەبێت یەکسان یان زیاتر بێت');
+return;
+}
+for(let item of cart){
+let p=products.find(x=>x.id===item.id);
+if(!p||p.stock<item.qty){
+alert('بڕی کاڵا گۆڕاوە، تکایە دووبارە پشکنین بکە');
+return;
+}
+}
+cart.forEach(item=>{
+products.find(x=>x.id===item.id).stock-=item.qty;
+});
+let sale={
+date:new Date().toLocaleString(),
+items:JSON.parse(JSON.stringify(cart)),
+total,paid,change:paid-total
+};
+sales.push(sale);
+save();
+
+let receipt=`
+<div style="text-align:center">
+<h2>🏪 پسوڵەی دوکان</h2>
+<p>${sale.date}</p>
+<hr>
+</div>
+`;
+sale.items.forEach(x=>{
+receipt+=`<p>${x.name} × ${x.qty}<br>${money(x.price*x.qty)} د.ع</p>`;
+});
+receipt+=`
+<hr>
+<p>کۆی گشتی: ${money(total)} د.ع</p>
+<p>پارەی وەرگیراو: ${money(paid)} د.ع</p>
+<p>ماوە: ${money(paid-total)} د.ع</p>
+<hr><center>سوپاس بۆ کڕینەکەت ❤️</center>
+`;
+document.getElementById('receipt').innerHTML=receipt;
+clearCart();
+renderProducts();
+alert('فرۆشتن بە سەرکەوتوویی تۆمار کرا');
+window.print();
+}
+
+function renderManage(){
+document.getElementById('manageList').innerHTML=products.map(p=>`
+<div class="cart-item">
+<div>${p.name}<br><small>${money(p.price)} د.ع | بڕ: ${p.stock}</small></div>
+<button class="danger" onclick="deleteProduct(${p.id})">سڕینەوە</button>
+</div>`).join('');
+}
+
+function deleteProduct(id){
+if(cart.some(x=>x.id===id)){alert('سەرەتا کاڵاکە لە سەبەتە بسڕەوە');return}
+if(confirm('دڵنیایت لە سڕینەوەی کاڵاکە؟')){
+products=products.filter(p=>p.id!==id);
+save();renderManage();renderProducts();
+}
+}
+
+function renderReport(){
+let total=sales.reduce((s,x)=>s+x.total,0);
+document.getElementById('salesTotal').textContent=money(total)+' د.ع';
+document.getElementById('salesCount').textContent=sales.length;
+}
+
+function resetReports(){
+if(confirm('دڵنیایت لە سڕینەوەی هەموو ڕاپۆرتەکان؟')){
+sales=[];
+save();renderReport();
+}
+}
+
+renderProducts();
+renderCart();
+</script>
+</body>
+</html>
